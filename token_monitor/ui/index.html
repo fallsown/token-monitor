@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>个人工作台</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main class="panel-shell" aria-label="个人工作台">
+      <header class="panel-header">
+        <div class="wordmark-group">
+          <span class="wordmark-mark" aria-hidden="true"></span>
+          <h1>工作台</h1>
+        </div>
+        <div class="header-actions">
+          <button
+            class="icon-button"
+            id="close-button"
+            type="button"
+            aria-label="收起面板"
+            title="收起"
+          >
+            <span aria-hidden="true">×</span>
+          </button>
+        </div>
+      </header>
+
+      <section class="token-strip" aria-labelledby="token-heading">
+        <div class="token-strip-heading">
+          <h2 id="token-heading">今日 Token</h2>
+          <p id="token-context">—</p>
+        </div>
+        <dl class="token-strip-metrics">
+          <div class="token-strip-metric token-strip-total">
+            <dt>总计</dt>
+            <dd id="metric-total">—</dd>
+          </div>
+          <div class="token-strip-metric">
+            <dt>输入</dt>
+            <dd id="metric-input">—</dd>
+          </div>
+          <div class="token-strip-metric">
+            <dt>输出</dt>
+            <dd id="metric-output">—</dd>
+          </div>
+          <div class="token-strip-metric">
+            <dt>缓存</dt>
+            <dd id="metric-cached">—</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="board-section" aria-labelledby="board-heading">
+        <div class="section-heading-row board-heading-row">
+          <div>
+            <h2 id="board-heading">Todo</h2>
+            <p id="board-count">0 项</p>
+          </div>
+        </div>
+        <div class="board" id="board" aria-label="Todo 看板"></div>
+      </section>
+
+      <section class="weekly-section" aria-labelledby="weekly-heading">
+        <div class="weekly-copy">
+          <label for="weekly-note" id="weekly-heading">周报补充</label>
+          <p id="weekly-length">0 / 10000</p>
+        </div>
+        <div class="weekly-field">
+          <textarea
+            id="weekly-note"
+            rows="3"
+            maxlength="10000"
+            placeholder="例：协助排查发布问题，补充技术方案评审"
+            aria-describedby="weekly-status"
+          ></textarea>
+          <span id="weekly-status" class="field-status" aria-live="polite"></span>
+        </div>
+      </section>
+
+      <footer class="panel-footer">
+        <span id="edge-status">右侧</span>
+        <span id="footer-date">—</span>
+      </footer>
+    </main>
+
+    <div class="toast" id="undo-toast" role="status" aria-live="polite" hidden>
+      <span>任务已删除</span>
+      <button type="button" id="undo-button">撤销</button>
+    </div>
+    <div class="sr-only" id="board-announcer" aria-live="polite"></div>
+
+    <script src="app.js"></script>
+  </body>
+</html>

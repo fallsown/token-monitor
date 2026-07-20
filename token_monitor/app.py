@@ -1,23 +1,17 @@
-"""macOS menu bar application for monitoring daily token usage.
-
-Uses rumps (Ridiculously Uncomplicated macOS Python Statusbar apps).
-Shows today's total token count in the menu bar with a custom icon.
-Numbers animate with a rolling/count-up effect when they change.
-"""
+"""macOS menu bar app with a cat status icon and an edge workspace."""
 
 import os
-import time
+
+import AppKit
 import rumps
 
 from .aggregator import get_daily_report
-from .models import DailyReport, format_tokens
+from .panel import EdgePanelController
 
 
-ICON_PATH = os.path.join(os.path.dirname(__file__), "assets", "icon.png")
 DOCK_ICON_PATH = os.path.join(os.path.dirname(__file__), "assets", "icon_dock.png")
 
 REFRESH_INTERVAL = 15  # seconds
-ANIMATION_FPS = 30  # frames per second for number rolling
 
 
 class TokenMonitorApp(rumps.App):
@@ -26,16 +20,15 @@ class TokenMonitorApp(rumps.App):
     def __init__(self):
         super(TokenMonitorApp, self).__init__(
             name="TokenMonitor",
-            title="🐹 0 🐶",
+            title=None,
             icon=None,
+            template=True,
+            quit_button=None,
         )
-        # Animation state
-        self._displayed_total = 0
-        self._target_total = 0
-        self._anim_start_value = 0
-        self._anim_start_time = 0.0
-        self._anim_duration = 1.0
-        self._anim_timer = None
+        self._install_status_icon()
+
+        # Screen-edge workspace panel
+        self.edge_panel = EdgePanelController()
 
         # Data refresh timer
         self.refresh_timer = rumps.Timer(self._refresh, REFRESH_INTERVAL)
@@ -49,139 +42,91 @@ class TokenMonitorApp(rumps.App):
         _sender.stop()
 
     def _refresh(self, _sender):
-        """Refresh data and trigger number animation if changed."""
+        """Refresh token data for the side panel."""
         report = get_daily_report()
-        new_total = report.total_usage.total_tokens
+        self.edge_panel.update_report(report)
+        self._update_menu()
 
-        if new_total != self._target_total:
-            self._animate_to(new_total)
+    def _install_status_icon(self):
+        """Use a monochrome SF Symbol so the menu bar contains only a cat."""
+        image = AppKit.NSImage.imageWithSystemSymbolName_accessibilityDescription_(
+            "cat.fill",
+            "Token Monitor",
+        )
+        if image is None:
+            self.title = "🐱"
+            return
 
-        self._update_menu(report)
+        configuration = (
+            AppKit.NSImageSymbolConfiguration.configurationWithPointSize_weight_(
+                15,
+                AppKit.NSFontWeightMedium,
+            )
+        )
+        configured_image = image.imageWithSymbolConfiguration_(configuration) or image
+        configured_image.setTemplate_(True)
+        self._icon_nsimage = configured_image
 
-    def _animate_to(self, target: int):
-        """Start rolling animation from current displayed value to target."""
-        self._target_total = target
-        self._anim_start_value = self._displayed_total
-        self._anim_start_time = time.time()
-
-        # Scale duration by magnitude of change
-        diff = abs(target - self._anim_start_value)
-        if diff < 1_000:
-            self._anim_duration = 0.4
-        elif diff < 100_000:
-            self._anim_duration = 0.7
-        elif diff < 1_000_000:
-            self._anim_duration = 1.0
-        else:
-            self._anim_duration = 1.5
-
-        if self._anim_timer:
-            self._anim_timer.stop()
-
-        interval = 1.0 / ANIMATION_FPS
-        self._anim_timer = rumps.Timer(self._anim_tick, interval)
-        self._anim_timer.start()
-
-    def _anim_tick(self, _sender):
-        """Animation frame: update displayed number with easing."""
-        elapsed = time.time() - self._anim_start_time
-        progress = min(elapsed / self._anim_duration, 1.0)
-
-        # Ease-out cubic: fast start, smooth deceleration
-        # Creates the "rolling then settling" feel
-        eased = 1 - (1 - progress) ** 3
-
-        start = self._anim_start_value
-        end = self._target_total
-        current = int(start + (end - start) * eased)
-
-        self._displayed_total = current
-        self.title = f"🐹 {format_tokens(current)} 🐶"
-
-        if progress >= 1.0:
-            self._displayed_total = self._target_total
-            self.title = f"🐹 {format_tokens(self._target_total)} 🐶"
-            _sender.stop()
-
-    def _update_menu(self, report: DailyReport):
-        """Rebuild the dropdown menu with combined totals."""
+    def _update_menu(self):
+        """Rebuild controls without duplicating token statistics in the menu."""
         self.menu.clear()
-
-        total = report.total_usage
-
-        # Header
         self.menu.add(
             rumps.MenuItem(
-                f"Today: {format_tokens(total.total_tokens)} tokens",
-                callback=None,
-            )
-        )
-        self.menu.add(
-            rumps.MenuItem(
-                f"    {report.session_count} sessions",
-                callback=None,
-            )
-        )
-        self.menu.add(rumps.separator)
-
-        # Breakdown
-        self.menu.add(
-            rumps.MenuItem(
-                f"  Input     {format_tokens(total.input_tokens)}",
-                callback=None,
-            )
-        )
-        self.menu.add(
-            rumps.MenuItem(
-                f"  Output    {format_tokens(total.output_tokens)}",
-                callback=None,
-            )
-        )
-        if total.cached_tokens:
-            self.menu.add(
-                rumps.MenuItem(
-                    f"  Cached    {format_tokens(total.cached_tokens)}",
-                    callback=None,
-                )
-            )
-        if total.reasoning_tokens:
-            self.menu.add(
-                rumps.MenuItem(
-                    f"  Reasoning {format_tokens(total.reasoning_tokens)}",
-                    callback=None,
-                )
-            )
-        if total.cache_creation_tokens:
-            self.menu.add(
-                rumps.MenuItem(
-                    f"  Cache W  {format_tokens(total.cache_creation_tokens)}",
-                    callback=None,
-                )
-            )
-        if total.cache_read_tokens:
-            self.menu.add(
-                rumps.MenuItem(
-                    f"  Cache R  {format_tokens(total.cache_read_tokens)}",
-                    callback=None,
-                )
-            )
-
-        # Footer
-        self.menu.add(rumps.separator)
-        self.menu.add(
-            rumps.MenuItem(
-                f"🔄  Refresh (every {REFRESH_INTERVAL}s)",
+                "Refresh Data",
                 callback=self._manual_refresh,
             )
         )
+        self.menu.add(rumps.separator)
+        screen_menu = rumps.MenuItem("Panel Screen")
+        available_screens = self.edge_panel.available_screens()
+        screen_name_counts = {}
+        for screen in available_screens:
+            screen_name_counts[screen["name"]] = (
+                screen_name_counts.get(screen["name"], 0) + 1
+            )
+
+        duplicate_indices = {}
+        for screen in available_screens:
+            name = screen["name"]
+            if screen_name_counts[name] > 1:
+                duplicate_indices[name] = duplicate_indices.get(name, 0) + 1
+                label = f"{name} ({duplicate_indices[name]})"
+            else:
+                label = name
+            item = rumps.MenuItem(
+                label,
+                callback=lambda _sender, screen_id=screen["id"]: self._select_screen(
+                    screen_id
+                ),
+            )
+            item.state = 1 if screen["selected"] else 0
+            screen_menu.add(item)
+        self.menu.add(screen_menu)
+        self.menu.add(rumps.separator)
+        self.menu.add(rumps.MenuItem("Open Panel on Left", callback=self._open_left))
+        self.menu.add(rumps.MenuItem("Open Panel on Right", callback=self._open_right))
         self.menu.add(rumps.MenuItem("Quit", callback=self._quit))
 
     def _manual_refresh(self, _sender):
         """Manually trigger a refresh."""
         self._refresh(None)
 
+    def _select_screen(self, screen_id):
+        """Persist the one display allowed to trigger the edge panel."""
+        if self.edge_panel.select_screen(screen_id):
+            self._refresh(None)
+
+    def _open_left(self, _sender):
+        """Open and focus the workspace panel on the left edge."""
+        self.edge_panel.show("left", activate=True)
+
+    def _open_right(self, _sender):
+        """Open and focus the workspace panel on the right edge."""
+        self.edge_panel.show("right", activate=True)
+
     def _quit(self, _sender):
         """Quit the application."""
+        self.edge_panel.shutdown()
         rumps.quit_application()
 
 
