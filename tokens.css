@@ -61,6 +61,7 @@
 
   --z-base: 1;
   --z-raised: 10;
+  --z-modal: 400;
   --z-toast: 500;
   --z-tooltip: 600;
 }

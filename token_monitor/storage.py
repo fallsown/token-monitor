@@ -11,12 +11,14 @@ from uuid import uuid4
 ALLOWED_COLUMNS = ("todo", "doing", "done")
 MAX_TASKS = 200
 MAX_TASK_TITLE_LENGTH = 500
-MAX_WEEKLY_NOTE_LENGTH = 10_000
+MAX_TASK_CONTENT_LENGTH = 5_000
+MAX_WEEKLY_NOTES = 100
+MAX_WEEKLY_NOTE_LENGTH = 1_000
 
 
 def default_state() -> dict:
     """Return a new empty panel state."""
-    return {"tasks": [], "weekly_note": ""}
+    return {"tasks": [], "weekly_notes": []}
 
 
 def default_screen_preference() -> dict:
@@ -62,10 +64,18 @@ class StateStore:
         if not isinstance(state, dict):
             return default_state()
 
-        weekly_note = state.get("weekly_note", "")
-        if not isinstance(weekly_note, str):
-            weekly_note = ""
-        weekly_note = weekly_note[:MAX_WEEKLY_NOTE_LENGTH]
+        weekly_notes = state.get("weekly_notes")
+        if not isinstance(weekly_notes, list):
+            legacy_note = state.get("weekly_note", "")
+            weekly_notes = [legacy_note] if isinstance(legacy_note, str) else []
+
+        clean_weekly_notes = []
+        for note in weekly_notes[:MAX_WEEKLY_NOTES]:
+            if not isinstance(note, str):
+                continue
+            note = note.strip()[:MAX_WEEKLY_NOTE_LENGTH]
+            if note:
+                clean_weekly_notes.append(note)
 
         tasks = state.get("tasks", [])
         if not isinstance(tasks, list):
@@ -84,6 +94,11 @@ class StateStore:
             if not title:
                 continue
 
+            content = task.get("content", "")
+            if not isinstance(content, str):
+                content = ""
+            content = content.strip()[:MAX_TASK_CONTENT_LENGTH]
+
             column = task.get("column", "todo")
             if column not in ALLOWED_COLUMNS:
                 column = "todo"
@@ -96,13 +111,14 @@ class StateStore:
                 {
                     "id": task_id,
                     "title": title,
+                    "content": content,
                     "column": column,
                     "order": column_orders[column],
                 }
             )
             column_orders[column] += 1
 
-        return {"tasks": clean_tasks, "weekly_note": weekly_note}
+        return {"tasks": clean_tasks, "weekly_notes": clean_weekly_notes}
 
 
 class ScreenPreferenceStore:

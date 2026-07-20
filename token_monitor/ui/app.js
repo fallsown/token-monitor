@@ -7,21 +7,37 @@ const COLUMNS = [
 const bridge = window.webkit?.messageHandlers?.tokenMonitor;
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const numberFormatter = new Intl.NumberFormat("zh-CN");
+const MAX_TASK_CONTENT_LENGTH = 5000;
+const MAX_WEEKLY_NOTES = 100;
+const MAX_WEEKLY_NOTE_LENGTH = 1000;
 
-let state = { tasks: [], weekly_note: "" };
-let draggedTaskId = null;
+let state = { tasks: [], weekly_notes: [] };
 let deletedTask = null;
 let undoTimer = null;
 let saveTimer = null;
 let weeklySavePending = false;
+let editingTaskId = null;
+let taskEditorReturnFocus = null;
 
 const board = document.querySelector("#board");
 const boardCount = document.querySelector("#board-count");
 const boardAnnouncer = document.querySelector("#board-announcer");
+const weeklyForm = document.querySelector("#weekly-form");
 const weeklyNote = document.querySelector("#weekly-note");
 const weeklyStatus = document.querySelector("#weekly-status");
 const weeklyLength = document.querySelector("#weekly-length");
+const weeklyCount = document.querySelector("#weekly-count");
+const weeklyList = document.querySelector("#weekly-list");
+const weeklyClear = document.querySelector("#weekly-clear");
 const closeButton = document.querySelector("#close-button");
+const taskEditModal = document.querySelector("#task-edit-modal");
+const taskEditForm = document.querySelector("#task-edit-form");
+const taskEditTitle = document.querySelector("#task-edit-title");
+const taskEditContent = document.querySelector("#task-edit-content");
+const taskEditColumn = document.querySelector("#task-edit-column");
+const taskEditError = document.querySelector("#task-edit-error");
+const taskEditClose = document.querySelector("#task-edit-close");
+const taskEditCancel = document.querySelector("#task-edit-cancel");
 const undoToast = document.querySelector("#undo-toast");
 const undoButton = document.querySelector("#undo-button");
 const footerDate = document.querySelector("#footer-date");
@@ -45,11 +61,11 @@ function postMessage(message) {
   }
 
   if (message.type === "ready") {
-    let storedState = { tasks: [], weekly_note: "" };
+    let storedState = { tasks: [], weekly_notes: [] };
     try {
       storedState = JSON.parse(localStorage.getItem("token-monitor-state")) || storedState;
     } catch {
-      storedState = { tasks: [], weekly_note: "" };
+      storedState = { tasks: [], weekly_notes: [] };
     }
     window.tokenMonitor.receivePayload({
       state: storedState,
@@ -69,6 +85,109 @@ function tasksFor(columnId) {
   return state.tasks
     .filter((task) => task.column === columnId)
     .sort((a, b) => a.order - b.order);
+}
+
+function normalizeWeeklyNotes(source) {
+  const rawNotes = Array.isArray(source?.weekly_notes)
+    ? source.weekly_notes
+    : typeof source?.weekly_note === "string"
+      ? [source.weekly_note]
+      : [];
+
+  return rawNotes
+    .slice(0, MAX_WEEKLY_NOTES)
+    .filter((note) => typeof note === "string")
+    .map((note) => note.trim().slice(0, MAX_WEEKLY_NOTE_LENGTH))
+    .filter(Boolean);
+}
+
+function updateWeeklyInputMeta() {
+  weeklyLength.textContent = `${weeklyNote.value.length} / ${MAX_WEEKLY_NOTE_LENGTH}`;
+}
+
+function renderWeeklyNotes() {
+  weeklyCount.textContent = `${state.weekly_notes.length} 条`;
+  weeklyClear.disabled = state.weekly_notes.length === 0;
+
+  if (state.weekly_notes.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "weekly-empty";
+    empty.textContent = "暂无补充";
+    weeklyList.replaceChildren(empty);
+    return;
+  }
+
+  weeklyList.replaceChildren(
+    ...state.weekly_notes.map((note, index) => {
+      const item = document.createElement("article");
+      item.className = "weekly-entry";
+      item.setAttribute("role", "listitem");
+
+      const sequence = document.createElement("span");
+      sequence.className = "weekly-entry-sequence";
+      sequence.textContent = String(index + 1).padStart(2, "0");
+      sequence.setAttribute("aria-hidden", "true");
+
+      const text = document.createElement("p");
+      text.textContent = note;
+
+      const deleteButton = document.createElement("button");
+      deleteButton.className = "task-action weekly-entry-delete";
+      deleteButton.type = "button";
+      deleteButton.textContent = "×";
+      deleteButton.title = "删除此条";
+      deleteButton.dataset.weeklyIndex = String(index);
+      deleteButton.setAttribute("aria-label", `删除第 ${index + 1} 条周报补充`);
+      deleteButton.addEventListener("click", () => deleteWeeklyNote(index));
+
+      item.append(sequence, text, deleteButton);
+      return item;
+    }),
+  );
+}
+
+function addWeeklyNote() {
+  const note = weeklyNote.value.trim();
+  if (!note || state.weekly_notes.length >= MAX_WEEKLY_NOTES) {
+    return;
+  }
+
+  state.weekly_notes.push(note.slice(0, MAX_WEEKLY_NOTE_LENGTH));
+  weeklyNote.value = "";
+  weeklyNote.removeAttribute("aria-invalid");
+  updateWeeklyInputMeta();
+  renderWeeklyNotes();
+  scheduleSave(true);
+  weeklyNote.focus();
+}
+
+function deleteWeeklyNote(index) {
+  if (index < 0 || index >= state.weekly_notes.length) {
+    return;
+  }
+
+  state.weekly_notes.splice(index, 1);
+  renderWeeklyNotes();
+  scheduleSave(true);
+
+  window.requestAnimationFrame(() => {
+    if (state.weekly_notes.length === 0) {
+      weeklyNote.focus();
+      return;
+    }
+    const nextIndex = Math.min(index, state.weekly_notes.length - 1);
+    weeklyList.querySelector(`[data-weekly-index="${nextIndex}"]`)?.focus();
+  });
+}
+
+function clearWeeklyNotes() {
+  if (state.weekly_notes.length === 0) {
+    return;
+  }
+  state.weekly_notes = [];
+  renderWeeklyNotes();
+  scheduleSave(true);
+  weeklyNote.focus();
 }
 
 function commitGroups(groups) {
@@ -137,6 +256,7 @@ function addTask(columnId, title) {
   state.tasks.push({
     id: createId(),
     title: cleanTitle,
+    content: "",
     column: columnId,
     order: tasksFor(columnId).length,
   });
@@ -145,46 +265,71 @@ function addTask(columnId, title) {
   boardAnnouncer.textContent = `已添加到${COLUMNS.find((column) => column.id === columnId)?.title}`;
 }
 
-function beginEdit(card, task) {
-  const title = card.querySelector(".task-title");
-  if (!title || card.querySelector(".task-edit-input")) {
+function openTaskEditor(task, trigger) {
+  closeComposers();
+  editingTaskId = task.id;
+  taskEditorReturnFocus = trigger || document.activeElement;
+  taskEditTitle.value = task.title;
+  taskEditContent.value = typeof task.content === "string" ? task.content : "";
+  taskEditColumn.value = task.column;
+  taskEditTitle.removeAttribute("aria-invalid");
+  taskEditError.textContent = "";
+  taskEditModal.hidden = false;
+  window.requestAnimationFrame(() => {
+    taskEditTitle.focus();
+    taskEditTitle.select();
+  });
+}
+
+function closeTaskEditor(restoreFocus = true) {
+  taskEditModal.hidden = true;
+  taskEditForm.reset();
+  taskEditTitle.removeAttribute("aria-invalid");
+  taskEditError.textContent = "";
+  editingTaskId = null;
+
+  if (restoreFocus && taskEditorReturnFocus?.isConnected) {
+    taskEditorReturnFocus.focus();
+  }
+  taskEditorReturnFocus = null;
+}
+
+function saveTaskEditor() {
+  const task = state.tasks.find((item) => item.id === editingTaskId);
+  if (!task) {
+    closeTaskEditor(false);
     return;
   }
 
-  const input = document.createElement("input");
-  input.className = "task-edit-input";
-  input.value = task.title;
-  input.maxLength = 500;
-  input.setAttribute("aria-label", "编辑任务标题");
-  title.replaceWith(input);
-  input.focus();
-  input.select();
+  const nextTitle = taskEditTitle.value.trim();
+  if (!nextTitle) {
+    taskEditTitle.setAttribute("aria-invalid", "true");
+    taskEditError.textContent = "请输入待办内容";
+    taskEditTitle.focus();
+    return;
+  }
 
-  let finished = false;
-  const finish = (save) => {
-    if (finished) {
-      return;
-    }
-    finished = true;
-    const nextTitle = input.value.trim();
-    if (save && nextTitle) {
-      task.title = nextTitle;
-      scheduleSave();
-    }
-    renderBoard();
-  };
+  const nextColumn = COLUMNS.some((column) => column.id === taskEditColumn.value)
+    ? taskEditColumn.value
+    : task.column;
+  const previousColumn = task.column;
+  task.title = nextTitle;
+  task.content = taskEditContent.value.trim().slice(0, MAX_TASK_CONTENT_LENGTH);
+  closeTaskEditor(false);
 
-  input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      finish(true);
-    }
-    if (event.key === "Escape") {
-      event.preventDefault();
-      finish(false);
-    }
-  });
-  input.addEventListener("blur", () => finish(true), { once: true });
+  if (nextColumn !== previousColumn) {
+    moveTask(
+      task.id,
+      nextColumn,
+      tasksFor(nextColumn).length,
+      `已更新并移动到${COLUMNS.find((column) => column.id === nextColumn)?.title}`,
+    );
+    return;
+  }
+
+  renderBoard();
+  scheduleSave();
+  boardAnnouncer.textContent = "待办已更新";
 }
 
 function deleteTask(task) {
@@ -227,71 +372,27 @@ function undoDelete() {
   boardAnnouncer.textContent = "已恢复任务";
 }
 
-function getDropIndex(list, pointerY) {
-  const cards = [...list.querySelectorAll(".task-card:not(.is-dragging)")];
-  for (let index = 0; index < cards.length; index += 1) {
-    const rect = cards[index].getBoundingClientRect();
-    if (pointerY < rect.top + rect.height / 2) {
-      return index;
-    }
-  }
-  return cards.length;
-}
-
-function placeDropMarker(list, index) {
-  document.querySelector(".drop-marker")?.remove();
-  const marker = document.createElement("div");
-  marker.className = "drop-marker";
-  const cards = [...list.querySelectorAll(".task-card:not(.is-dragging)")];
-  if (index >= cards.length) {
-    list.append(marker);
-  } else {
-    list.insertBefore(marker, cards[index]);
-  }
-}
-
-function keyboardMove(event, task) {
-  if (!event.altKey || !event.key.startsWith("Arrow")) {
-    return;
-  }
-  event.preventDefault();
-
-  const columnIndex = COLUMNS.findIndex((column) => column.id === task.column);
-  const columnTasks = tasksFor(task.column);
-  const taskIndex = columnTasks.findIndex((item) => item.id === task.id);
-
-  if (event.key === "ArrowLeft" && columnIndex > 0) {
-    const target = COLUMNS[columnIndex - 1];
-    moveTask(task.id, target.id, tasksFor(target.id).length, `已移动到${target.title}`);
-  }
-  if (event.key === "ArrowRight" && columnIndex < COLUMNS.length - 1) {
-    const target = COLUMNS[columnIndex + 1];
-    moveTask(task.id, target.id, tasksFor(target.id).length, `已移动到${target.title}`);
-  }
-  if (event.key === "ArrowUp" && taskIndex > 0) {
-    moveTask(task.id, task.column, taskIndex - 1, "任务已上移");
-  }
-  if (event.key === "ArrowDown" && taskIndex < columnTasks.length - 1) {
-    moveTask(task.id, task.column, taskIndex + 1, "任务已下移");
-  }
-}
-
 function renderTaskCard(task) {
   const card = document.createElement("article");
   card.className = "task-card";
   card.dataset.taskId = task.id;
-  card.draggable = true;
-  card.tabIndex = 0;
-  card.setAttribute("aria-label", `${task.title}，可拖动排序`);
+  card.tabIndex = -1;
+  card.setAttribute("role", "listitem");
 
-  const handle = document.createElement("span");
-  handle.className = "drag-handle";
-  handle.textContent = "⋮⋮";
-  handle.setAttribute("aria-hidden", "true");
+  const copy = document.createElement("div");
+  copy.className = "task-copy";
 
   const title = document.createElement("span");
   title.className = "task-title";
   title.textContent = task.title;
+  copy.append(title);
+
+  if (typeof task.content === "string" && task.content) {
+    const content = document.createElement("p");
+    content.className = "task-content";
+    content.textContent = task.content;
+    copy.append(content);
+  }
 
   const actions = document.createElement("div");
   actions.className = "task-actions";
@@ -302,7 +403,7 @@ function renderTaskCard(task) {
   editButton.textContent = "✎";
   editButton.title = "编辑";
   editButton.setAttribute("aria-label", `编辑任务：${task.title}`);
-  editButton.addEventListener("click", () => beginEdit(card, task));
+  editButton.addEventListener("click", () => openTaskEditor(task, editButton));
 
   const deleteButton = document.createElement("button");
   deleteButton.className = "task-action";
@@ -313,21 +414,9 @@ function renderTaskCard(task) {
   deleteButton.addEventListener("click", () => deleteTask(task));
 
   actions.append(editButton, deleteButton);
-  card.append(handle, title, actions);
+  card.append(copy, actions);
 
-  card.addEventListener("dblclick", () => beginEdit(card, task));
-  card.addEventListener("keydown", (event) => keyboardMove(event, task));
-  card.addEventListener("dragstart", (event) => {
-    draggedTaskId = task.id;
-    event.dataTransfer.effectAllowed = "move";
-    event.dataTransfer.setData("text/plain", task.id);
-    window.requestAnimationFrame(() => card.classList.add("is-dragging"));
-  });
-  card.addEventListener("dragend", () => {
-    draggedTaskId = null;
-    card.classList.remove("is-dragging");
-    document.querySelector(".drop-marker")?.remove();
-  });
+  card.addEventListener("dblclick", () => openTaskEditor(task, card));
 
   return card;
 }
@@ -399,25 +488,6 @@ function renderColumn(column) {
   } else {
     columnTasks.forEach((task) => list.append(renderTaskCard(task)));
   }
-
-  list.addEventListener("dragover", (event) => {
-    if (!draggedTaskId) {
-      return;
-    }
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "move";
-    placeDropMarker(list, getDropIndex(list, event.clientY));
-  });
-  list.addEventListener("drop", (event) => {
-    event.preventDefault();
-    if (!draggedTaskId) {
-      return;
-    }
-    const targetIndex = getDropIndex(list, event.clientY);
-    moveTask(draggedTaskId, column.id, targetIndex, `已移动到${column.title}`);
-    draggedTaskId = null;
-    document.querySelector(".drop-marker")?.remove();
-  });
 
   columnElement.append(header, composer, list);
   return columnElement;
@@ -496,14 +566,20 @@ window.tokenMonitor = {
   receivePayload(payload) {
     if (payload.state) {
       state = {
-        tasks: Array.isArray(payload.state.tasks) ? payload.state.tasks : [],
-        weekly_note: typeof payload.state.weekly_note === "string" ? payload.state.weekly_note : "",
+        tasks: Array.isArray(payload.state.tasks)
+          ? payload.state.tasks.map((task) => ({
+              ...task,
+              content: typeof task.content === "string" ? task.content : "",
+            }))
+          : [],
+        weekly_notes: normalizeWeeklyNotes(payload.state),
       };
       renderBoard();
+      renderWeeklyNotes();
       if (document.activeElement !== weeklyNote) {
-        weeklyNote.value = state.weekly_note;
+        weeklyNote.value = "";
       }
-      weeklyLength.textContent = `${state.weekly_note.length} / 10000`;
+      updateWeeklyInputMeta();
     }
     if (Object.prototype.hasOwnProperty.call(payload, "report")) {
       renderReport(payload.report);
@@ -539,16 +615,67 @@ window.tokenMonitor = {
 
 weeklyNote.addEventListener("input", () => {
   weeklyNote.removeAttribute("aria-invalid");
-  state.weekly_note = weeklyNote.value;
-  weeklyLength.textContent = `${state.weekly_note.length} / 10000`;
-  scheduleSave(true);
+  weeklyStatus.textContent = "";
+  updateWeeklyInputMeta();
+});
+
+weeklyForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  addWeeklyNote();
+});
+
+weeklyNote.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+    event.preventDefault();
+    addWeeklyNote();
+  }
 });
 
 closeButton.addEventListener("click", () => postMessage({ type: "hide" }));
 undoButton.addEventListener("click", undoDelete);
+weeklyClear.addEventListener("click", clearWeeklyNotes);
+taskEditForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  saveTaskEditor();
+});
+taskEditTitle.addEventListener("input", () => {
+  taskEditTitle.removeAttribute("aria-invalid");
+  taskEditError.textContent = "";
+});
+taskEditClose.addEventListener("click", () => closeTaskEditor());
+taskEditCancel.addEventListener("click", () => closeTaskEditor());
+taskEditModal.addEventListener("click", (event) => {
+  if (event.target === taskEditModal) {
+    closeTaskEditor();
+  }
+});
+taskEditModal.addEventListener("keydown", (event) => {
+  if (event.key !== "Tab") {
+    return;
+  }
+  const focusable = [...taskEditModal.querySelectorAll("button, input, select")].filter(
+    (element) => !element.disabled,
+  );
+  if (focusable.length === 0) {
+    return;
+  }
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+});
 
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") {
+    return;
+  }
+  if (!taskEditModal.hidden) {
+    closeTaskEditor();
     return;
   }
   if (document.querySelector(".column-composer:not([hidden])")) {
@@ -563,4 +690,6 @@ document.addEventListener("keydown", (event) => {
 });
 
 renderBoard();
+renderWeeklyNotes();
+updateWeeklyInputMeta();
 postMessage({ type: "ready" });

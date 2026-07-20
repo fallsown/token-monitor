@@ -19,10 +19,10 @@
             class="icon-button"
             id="close-button"
             type="button"
-            aria-label="收起面板"
-            title="收起"
+            aria-label="向右收起面板"
+            title="向右收起"
           >
-            <span aria-hidden="true">×</span>
+            <span aria-hidden="true">›</span>
           </button>
         </div>
       </header>
@@ -63,19 +63,35 @@
       </section>
 
       <section class="weekly-section" aria-labelledby="weekly-heading">
-        <div class="weekly-copy">
-          <label for="weekly-note" id="weekly-heading">周报补充</label>
-          <p id="weekly-length">0 / 10000</p>
+        <div class="weekly-header">
+          <div class="weekly-title-group">
+            <h2 id="weekly-heading">周报补充</h2>
+            <p id="weekly-count">0 条</p>
+          </div>
+          <button class="weekly-clear" id="weekly-clear" type="button" disabled>
+            清空全部
+          </button>
         </div>
-        <div class="weekly-field">
-          <textarea
-            id="weekly-note"
-            rows="3"
-            maxlength="10000"
-            placeholder="例：协助排查发布问题，补充技术方案评审"
-            aria-describedby="weekly-status"
-          ></textarea>
-          <span id="weekly-status" class="field-status" aria-live="polite"></span>
+
+        <form class="weekly-composer" id="weekly-form">
+          <div class="weekly-field">
+            <textarea
+              id="weekly-note"
+              rows="2"
+              maxlength="1000"
+              placeholder="例：协助排查发布问题，补充技术方案评审"
+              aria-label="新增周报补充"
+              aria-describedby="weekly-status weekly-length"
+            ></textarea>
+            <div class="weekly-meta">
+              <span id="weekly-status" aria-live="polite"></span>
+              <span id="weekly-length">0 / 1000</span>
+            </div>
+          </div>
+          <button class="composer-submit weekly-submit" type="submit">添加</button>
+        </form>
+
+        <div class="weekly-list" id="weekly-list" role="list" aria-label="周报补充列表">
         </div>
       </section>
 
@@ -84,6 +100,69 @@
         <span id="footer-date">—</span>
       </footer>
     </main>
+
+    <div class="modal-backdrop" id="task-edit-modal" hidden>
+      <section
+        class="task-edit-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="task-edit-heading"
+      >
+        <header class="task-edit-header">
+          <div>
+            <p class="task-edit-kicker">TODO ITEM</p>
+            <h2 id="task-edit-heading">编辑待办</h2>
+          </div>
+          <button
+            class="icon-button"
+            id="task-edit-close"
+            type="button"
+            aria-label="关闭编辑弹窗"
+            title="关闭"
+          >
+            <span aria-hidden="true">×</span>
+          </button>
+        </header>
+
+        <form id="task-edit-form">
+          <div class="task-edit-body">
+            <label class="task-edit-field" for="task-edit-title">
+              <span>标题</span>
+              <input id="task-edit-title" type="text" maxlength="500" required />
+            </label>
+
+            <label class="task-edit-field" for="task-edit-content">
+              <span>实际内容</span>
+              <textarea
+                id="task-edit-content"
+                rows="6"
+                maxlength="5000"
+                placeholder="补充具体说明、执行步骤或验收信息"
+              ></textarea>
+            </label>
+
+            <label class="task-edit-field" for="task-edit-column">
+              <span>状态</span>
+              <select id="task-edit-column">
+                <option value="todo">待处理</option>
+                <option value="doing">进行中</option>
+                <option value="done">已完成</option>
+              </select>
+            </label>
+          </div>
+
+          <footer class="task-edit-footer">
+            <span id="task-edit-error" role="status" aria-live="polite"></span>
+            <div class="task-edit-footer-actions">
+              <button class="dialog-button dialog-button-secondary" id="task-edit-cancel" type="button">
+                取消
+              </button>
+              <button class="dialog-button dialog-button-primary" type="submit">保存</button>
+            </div>
+          </footer>
+        </form>
+      </section>
+    </div>
 
     <div class="toast" id="undo-toast" role="status" aria-live="polite" hidden>
       <span>任务已删除</span>

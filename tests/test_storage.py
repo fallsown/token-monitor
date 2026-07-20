@@ -23,26 +23,75 @@ class StateStoreTests(unittest.TestCase):
             store = StateStore(path)
             saved = store.save(
                 {
-                    "weekly_note": "  shipped release notes  ",
+                    "weekly_notes": [
+                        "  shipped release notes  ",
+                        "",
+                        42,
+                        "reviewed rollout plan",
+                    ],
                     "tasks": [
-                        {"id": "a", "title": " First ", "column": "doing"},
-                        {"id": "b", "title": "Second", "column": "unknown"},
+                        {
+                            "id": "a",
+                            "title": " First ",
+                            "content": "  First line\nSecond line  ",
+                            "column": "doing",
+                        },
+                        {
+                            "id": "b",
+                            "title": "Second",
+                            "content": 42,
+                            "column": "unknown",
+                        },
                         {"id": "c", "title": "Third", "column": "doing"},
                         {"id": "d", "title": "   ", "column": "done"},
                     ],
                 }
             )
 
-            self.assertEqual(saved["weekly_note"], "  shipped release notes  ")
+            self.assertEqual(
+                saved["weekly_notes"],
+                ["shipped release notes", "reviewed rollout plan"],
+            )
             self.assertEqual(
                 saved["tasks"],
                 [
-                    {"id": "a", "title": "First", "column": "doing", "order": 0},
-                    {"id": "b", "title": "Second", "column": "todo", "order": 0},
-                    {"id": "c", "title": "Third", "column": "doing", "order": 1},
+                    {
+                        "id": "a",
+                        "title": "First",
+                        "content": "First line\nSecond line",
+                        "column": "doing",
+                        "order": 0,
+                    },
+                    {
+                        "id": "b",
+                        "title": "Second",
+                        "content": "",
+                        "column": "todo",
+                        "order": 0,
+                    },
+                    {
+                        "id": "c",
+                        "title": "Third",
+                        "content": "",
+                        "column": "doing",
+                        "order": 1,
+                    },
                 ],
             )
             self.assertEqual(json.loads(path.read_text(encoding="utf-8")), saved)
+
+    def test_load_migrates_legacy_weekly_note(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "state.json"
+            path.write_text(
+                json.dumps({"tasks": [], "weekly_note": "  legacy update  "}),
+                encoding="utf-8",
+            )
+
+            self.assertEqual(
+                StateStore(path).load(),
+                {"tasks": [], "weekly_notes": ["legacy update"]},
+            )
 
     def test_invalid_json_returns_empty_state(self):
         with tempfile.TemporaryDirectory() as temp_dir:

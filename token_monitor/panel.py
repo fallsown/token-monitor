@@ -21,7 +21,6 @@ PANEL_MARGIN = 12
 EDGE_TRIGGER_DISTANCE = 2
 EDGE_RESET_DISTANCE = 18
 EDGE_DWELL_SECONDS = 0.18
-AUTO_HIDE_DELAY_SECONDS = 0.55
 POINTER_POLL_INTERVAL = 0.08
 
 
@@ -94,13 +93,11 @@ class EdgePanelController:
         self._active_visible_frame = None
         self._candidate_trigger = None
         self._candidate_since = None
-        self._outside_since = None
         self._blocked_trigger = None
 
         self._ensure_selected_screen()
 
         self._panel, self._webview, self._message_handler = self._build_panel()
-        self._install_click_monitors()
         self._pointer_timer = rumps.Timer(self._poll_pointer, POINTER_POLL_INTERVAL)
         self._pointer_timer.start()
 
@@ -149,25 +146,6 @@ class EdgePanelController:
         webview.loadFileURL_allowingReadAccessToURL_(file_url, root_url)
         return panel, webview, message_handler
 
-    def _install_click_monitors(self):
-        click_mask = (
-            AppKit.NSEventMaskLeftMouseDown
-            | AppKit.NSEventMaskRightMouseDown
-            | AppKit.NSEventMaskOtherMouseDown
-        )
-        self._global_click_monitor = (
-            AppKit.NSEvent.addGlobalMonitorForEventsMatchingMask_handler_(
-                click_mask,
-                self._handle_global_click,
-            )
-        )
-        self._local_click_monitor = (
-            AppKit.NSEvent.addLocalMonitorForEventsMatchingMask_handler_(
-                click_mask,
-                self._handle_local_click,
-            )
-        )
-
     def update_report(self, report: DailyReport):
         self._report = report_payload(report)
         if self._web_ready:
@@ -209,7 +187,6 @@ class EdgePanelController:
         self._panel.setAlphaValue_(0.0)
         self._panel.orderFrontRegardless()
         self._visible = True
-        self._outside_since = None
 
         if activate:
             AppKit.NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
@@ -266,24 +243,7 @@ class EdgePanelController:
 
     def shutdown(self):
         self._pointer_timer.stop()
-        if self._global_click_monitor is not None:
-            AppKit.NSEvent.removeMonitor_(self._global_click_monitor)
-            self._global_click_monitor = None
-        if self._local_click_monitor is not None:
-            AppKit.NSEvent.removeMonitor_(self._local_click_monitor)
-            self._local_click_monitor = None
         self._panel.orderOut_(None)
-
-    def _handle_global_click(self, _event):
-        self._hide_for_click_at(AppKit.NSEvent.mouseLocation())
-
-    def _handle_local_click(self, event):
-        self._hide_for_click_at(AppKit.NSEvent.mouseLocation())
-        return event
-
-    def _hide_for_click_at(self, point):
-        if self._visible and not self._point_inside_panel(point):
-            self.hide()
 
     def _poll_pointer(self, _sender):
         now = time.monotonic()
@@ -306,13 +266,6 @@ class EdgePanelController:
         top_edge = screen_frame.origin.y + screen_frame.size.height
 
         if self._visible:
-            if self._point_inside_panel(mouse) or self._panel.isKeyWindow():
-                self._outside_since = None
-                return
-            if self._outside_since is None:
-                self._outside_since = now
-            elif now - self._outside_since >= AUTO_HIDE_DELAY_SECONDS:
-                self.hide()
             return
 
         if self._blocked_trigger == (screen_id, "left"):
@@ -449,13 +402,6 @@ class EdgePanelController:
                 if screen.localizedName() == self._selected_screen_name:
                     return screen
         return None
-
-    def _point_inside_panel(self, point) -> bool:
-        frame = self._panel.frame()
-        return (
-            frame.origin.x <= point.x <= frame.origin.x + frame.size.width
-            and frame.origin.y <= point.y <= frame.origin.y + frame.size.height
-        )
 
     def _handle_message(self, message):
         if not isinstance(message, dict):
