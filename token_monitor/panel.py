@@ -140,7 +140,12 @@ class EdgePanelController:
         panel.contentView().addSubview_(webview)
 
         project_root = Path(__file__).resolve().parent.parent
-        ui_path = Path(__file__).resolve().parent / "ui" / "index.html"
+        # Load the bundled Vue/Element Plus build. Keep the legacy UI directory
+        # available as a source-level fallback while the production panel uses
+        # the local, offline-safe build output.
+        ui_path = Path(__file__).resolve().parent / "ui-vue" / "index.html"
+        if not ui_path.exists():
+            ui_path = Path(__file__).resolve().parent / "ui" / "index.html"
         file_url = Foundation.NSURL.fileURLWithPath_(str(ui_path))
         root_url = Foundation.NSURL.fileURLWithPath_(str(project_root))
         webview.loadFileURL_allowingReadAccessToURL_(file_url, root_url)

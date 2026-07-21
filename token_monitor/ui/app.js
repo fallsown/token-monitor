@@ -20,7 +20,6 @@ let editingTaskId = null;
 let taskEditorReturnFocus = null;
 
 const board = document.querySelector("#board");
-const boardCount = document.querySelector("#board-count");
 const boardAnnouncer = document.querySelector("#board-announcer");
 const weeklyForm = document.querySelector("#weekly-form");
 const weeklyNote = document.querySelector("#weekly-note");
@@ -495,7 +494,6 @@ function renderColumn(column) {
 
 function renderBoard() {
   board.replaceChildren(...COLUMNS.map(renderColumn));
-  boardCount.textContent = `${state.tasks.length} 项`;
 }
 
 function formatNumber(value) {

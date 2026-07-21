@@ -290,14 +290,9 @@ h2 {
 
 .board-section {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   min-height: 0;
-  padding-top: var(--space-sm);
   border-bottom: var(--rule-thin) solid var(--color-rule);
-}
-
-.board-heading-row {
-  padding: 0 var(--space-lg) var(--space-sm);
 }
 
 .board {
